@@ -166,7 +166,8 @@ struct UIState {
     uint32_t hud_auto_hide_delay_ms = 10000;  // Cached: auto-hide delay in milliseconds
 
     // Solo zoom label display (independent of HUD)
-    uint32_t zoom_label_show_until_ms = 0;  // 0 = not in solo mode
+    uint32_t zoom_label_show_start_ms = 0;    // 0 = not in solo mode
+    uint32_t zoom_label_show_duration_ms = 0;
 
     // Get current meters per pixel based on zoom level
     float getMetersPerPixel(int screen_size) const {

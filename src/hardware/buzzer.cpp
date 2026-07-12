@@ -1,6 +1,7 @@
 #include "hardware/buzzer.h"
 #include "hardware/i2c/i2c_manager.h"
 #include "settings_manager.h"
+#include "freertos/FreeRTOS.h"
 
 namespace buzzer {
 
@@ -36,6 +37,8 @@ static struct {
     bool rapid_on_phase = false;   // true = currently in ON half of a pulse
     uint32_t rapid_next_ms = 0;    // When to toggle next
 } g_state;
+
+static portMUX_TYPE g_spinlock = portMUX_INITIALIZER_UNLOCKED;
 
 bool init() {
     if (g_state.initialized) {
@@ -149,8 +152,12 @@ void rapidPulse() {
 
 void rapidPulseAsync() {
     if (!g_state.initialized) return;
+    portENTER_CRITICAL(&g_spinlock);
     // Skip if already running
-    if (g_state.rapid_remaining > 0) return;
+    if (g_state.rapid_remaining > 0) {
+        portEXIT_CRITICAL(&g_spinlock);
+        return;
+    }
 
     // Only set state flags here — do NOT call on() from UI Task.
     // I2C Task owns all buzzer I2C operations; it will fire the first pulse
@@ -159,6 +166,7 @@ void rapidPulseAsync() {
     g_state.rapid_remaining = 3;
     g_state.rapid_on_phase = false;  // update() will flip to ON on first call
     g_state.rapid_next_ms = 0;       // 0 = fire immediately
+    portEXIT_CRITICAL(&g_spinlock);
 }
 
 void setSonarInterval(uint32_t interval_ms, uint16_t beep_duration_ms) {

@@ -549,13 +549,14 @@ void updateHUDVisibility() {
     }
 
     // Solo zoom label auto-hide: independent of HUD state
-    if (g_ui_state.zoom_label_show_until_ms > 0) {
-        if (millis() >= g_ui_state.zoom_label_show_until_ms) {
+    // Uses unsigned subtraction for millis() overflow safety
+    if (g_ui_state.zoom_label_show_start_ms > 0) {
+        if ((uint32_t)(millis() - g_ui_state.zoom_label_show_start_ms) >= g_ui_state.zoom_label_show_duration_ms) {
             // Timer expired — hide zoom label only if HUD is also hidden
             if (!g_ui_state.hud_visible && g_ui_state.zoom_label) {
                 lv_obj_add_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
             }
-            g_ui_state.zoom_label_show_until_ms = 0;
+            g_ui_state.zoom_label_show_start_ms = 0;
         }
     }
 }
@@ -563,16 +564,17 @@ void updateHUDVisibility() {
 void showZoomLabelSolo(uint32_t duration_ms) {
     if (g_ui_state.zoom_label && lv_obj_is_valid(g_ui_state.zoom_label)) {
         lv_obj_clear_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
-        g_ui_state.zoom_label_show_until_ms = millis() + duration_ms;
+        g_ui_state.zoom_label_show_start_ms = millis();
+        g_ui_state.zoom_label_show_duration_ms = duration_ms;
     }
 }
 
 void hideZoomLabelSolo() {
-    if (g_ui_state.zoom_label_show_until_ms > 0) {
+    if (g_ui_state.zoom_label_show_start_ms > 0) {
         if (!g_ui_state.hud_visible && g_ui_state.zoom_label) {
             lv_obj_add_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
         }
-        g_ui_state.zoom_label_show_until_ms = 0;
+        g_ui_state.zoom_label_show_start_ms = 0;
     }
 }
 
@@ -590,7 +592,7 @@ void reloadHUDSettings() {
 
 void showHUD() {
     if (!g_ui_state.hud_visible) {
-        g_ui_state.zoom_label_show_until_ms = 0;  // Cancel solo mode — HUD takes over
+        g_ui_state.zoom_label_show_start_ms = 0;  // Cancel solo mode — HUD takes over
         if (g_ui_state.gps_status_label)
             lv_obj_clear_flag(g_ui_state.gps_status_label, LV_OBJ_FLAG_HIDDEN);
         if (g_ui_state.gps_quality_label)
@@ -616,7 +618,7 @@ void hideHUD() {
             lv_obj_add_flag(g_ui_state.gps_quality_label, LV_OBJ_FLAG_HIDDEN);
         if (g_ui_state.battery_label)
             lv_obj_add_flag(g_ui_state.battery_label, LV_OBJ_FLAG_HIDDEN);
-        if (g_ui_state.zoom_label)
+        if (g_ui_state.zoom_label && g_ui_state.zoom_label_show_start_ms == 0)
             lv_obj_add_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
         if (g_ui_state.log_indicator)
             lv_obj_add_flag(g_ui_state.log_indicator, LV_OBJ_FLAG_HIDDEN);

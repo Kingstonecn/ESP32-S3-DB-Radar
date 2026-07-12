@@ -164,8 +164,12 @@ static void uiTask(void* parameter) {
                     UIUpdate refresh;
                     refresh.type = UIUpdateType::RADAR_REFRESH;
                     refresh.timestamp = now;
-                    xQueueSend(ui_update_queue, &refresh, 0);
+                    if (xQueueSend(ui_update_queue, &refresh, 0) != pdTRUE) {
+                        Serial.println("[UI_TASK] WARNING: Queue full, blink refresh dropped");
+                    }
                 }
+            } else {
+                s_last_blink_visible = true;  // Reset for next test mode activation
             }
 
             xSemaphoreGive(display_mutex);

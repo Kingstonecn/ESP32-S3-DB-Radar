@@ -28,7 +28,7 @@ static uint8_t g_saved_brightness = 100;
 static bool g_wifi_was_enabled = false;
 static bool g_ap_was_enabled = false;
 static uint32_t g_standby_enter_time_ms = 0;
-static uint32_t g_last_activity_ms = 0;  // Last user interaction (touch or button)
+static volatile uint32_t g_last_activity_ms = 0;  // Last user interaction (volatile: written from Core 0, read from System Task)
 
 // Standby screen objects
 static lv_obj_t* g_standby_screen = nullptr;
