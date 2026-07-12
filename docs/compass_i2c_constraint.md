@@ -40,7 +40,7 @@ The only reliable solution is to move the compass wires to a second I2C bus:
 - **Wire** (GPIO15/7): touch + RTC + EXIO — existing shared bus
 - **Wire1** (GPIO19/20): compass only — dedicated, zero contention
 
-With isolation, compass can be read from the I2C Task at full 20ms rate (50Hz updates) with no collisions possible. The `cc-radar-compass` build environment and `i2c_manager::setCompassBus(&Wire1)` infrastructure are already implemented for this purpose.
+With isolation, compass can be read from the I2C Task at full 20ms rate (50Hz updates) with no collisions possible. The `esp32-s3-db-radar-compass` build environment and `i2c_manager::setCompassBus(&Wire1)` infrastructure are already implemented for this purpose.
 
 ## Current Workaround
 
@@ -53,6 +53,6 @@ Moving the compass block verbatim from `systemTask()` to `i2cTask()` — same co
 ## Path Forward
 
 1. Move compass SDA → GPIO19, SCL → GPIO20
-2. Upload `cc-radar-compass` build (`pio run -e cc-radar-compass -t upload`)
+2. Upload `esp32-s3-db-radar-compass` build (`pio run -e esp32-s3-db-radar-compass -t upload`)
 3. Move compass read from System Task to I2C Task (or increase System Task loop rate)
 4. Reaction time drops from ~5s to ~100ms

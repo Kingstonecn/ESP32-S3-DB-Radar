@@ -130,7 +130,7 @@ Move compass wires to Wire1 (GPIO19/20 — currently USB D+/D-):
 - Call `i2c_manager::setCompassBus(&Wire1)` (infrastructure already exists)
 - Move compass read to I2C Task → 50Hz updates → smooth rotation
 
-This approach was implemented in the `cc-radar-compass` build environment but not pursued because it requires a hardware cable swap and disables serial monitoring. The 1Hz/1s reaction time is acceptable for walking navigation.
+This approach was implemented in the `esp32-s3-db-radar-compass` build environment but not pursued because it requires a hardware cable swap and disables serial monitoring. The 1Hz/1s reaction time is acceptable for walking navigation.
 
 ---
 

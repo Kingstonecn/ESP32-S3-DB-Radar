@@ -49,6 +49,14 @@ static void refresh_button_event(lv_event_t* e) {
     }
 }
 
+static void test_mode_event(lv_event_t* e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_VALUE_CHANGED) {
+        bool active = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+        ui_manager::setTestMode(active);
+    }
+}
+
 void create() {
     if (screen_dev) {
         Serial.println("[DEV] Screen already created");
@@ -219,7 +227,7 @@ void createDevTab(lv_obj_t* parent) {
     // === REFRESH BUTTON ===
     lv_obj_t* refresh_btn = lv_btn_create(parent);
     lv_obj_set_size(refresh_btn, 100, 35);
-    lv_obj_align(refresh_btn, LV_ALIGN_TOP_RIGHT, 0, y_offset);
+    lv_obj_align(refresh_btn, LV_ALIGN_TOP_LEFT, 0, y_offset);
     lv_obj_set_style_bg_color(refresh_btn, lv_color_hex(0x00AA00), 0);  // Green
     lv_obj_set_style_border_width(refresh_btn, 0, 0);
     lv_obj_set_style_radius(refresh_btn, 8, 0);
@@ -230,6 +238,22 @@ void createDevTab(lv_obj_t* parent) {
     lv_obj_set_style_text_color(refresh_label, lv_color_white(), 0);
     lv_obj_center(refresh_label);
 
+    y_offset += 45;
+
+    // === TEST MODE ===
+    lv_obj_t* test_mode_label = lv_label_create(parent);
+    lv_label_set_text(test_mode_label, "Test Mode:");
+    lv_obj_set_style_text_color(test_mode_label, lv_color_hex(0xFF6600), 0);  // Orange
+    lv_obj_set_style_text_font(test_mode_label, &iosevka_16, 0);
+    lv_obj_align(test_mode_label, LV_ALIGN_TOP_LEFT, 0, y_offset);
+
+    lv_obj_t* test_mode_sw = lv_switch_create(parent);
+    lv_obj_align(test_mode_sw, LV_ALIGN_TOP_LEFT, 180, y_offset);
+    // Restore state from UIState
+    if (ui_manager::getUIState().test_mode_active) {
+        lv_obj_add_state(test_mode_sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(test_mode_sw, test_mode_event, LV_EVENT_VALUE_CHANGED, nullptr);
     y_offset += 45;
 
     // === SYSTEM LOGGING SECTION ===

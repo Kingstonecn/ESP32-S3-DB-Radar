@@ -75,34 +75,8 @@ static void checkTaskHealth();
  * This saves resources during general navigation at coarser zoom levels.
  */
 static void updateZoomDependentFeatures() {
-    const auto& settings = settings_manager::getSettings();
-    ui_manager::UIState& ui = ui_manager::getUIState();
-    bool at_50m_zoom = (ui.current_zoom == ui_manager::ZoomLevel::ZOOM_50M);
-
-    // === BEACON PROXIMITY ACTIVATION ===
-    if (settings.beacon_proximity_enabled) {
-        bool beacon_scanning = beacon_proximity::isEnabled();
-
-        if (at_50m_zoom && !beacon_scanning) {
-            // Entering 50m zoom - start beacon proximity scanning.
-            // WiFi STA fragments DMA SRAM permanently (esp_wifi_stop doesn't free it).
-            // If WiFi was ever active this session, NimBLE will fail to allocate.
-            if (wifi_manager::wasEverEnabled()) {
-                Serial.println("[BEACON] Skipping beacon at 50m — WiFi was used this session (reboot to enable)");
-            } else {
-                Serial.println("[BEACON] Entering 50m zoom - starting beacon scanning");
-                beacon_proximity::setEnabled(true);
-            }
-        } else if (!at_50m_zoom && beacon_scanning) {
-            // Leaving 50m zoom - stop beacon scanning and hide dBm overlay
-            Serial.println("[BEACON] Leaving 50m zoom - stopping beacon scanning");
-            beacon_proximity::setEnabled(false);
-            // Hide dBm label immediately (no new BEACON_DBM_UPDATE will be queued)
-            if (ui.beacon_dbm_label && lv_obj_is_valid(ui.beacon_dbm_label)) {
-                lv_obj_add_flag(ui.beacon_dbm_label, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-    }
+    // Beacon proximity disabled in this build — BLE controller crashes on this board.
+    // See main.cpp for details.
 }
 
 // =============================================================================
@@ -142,12 +116,6 @@ static void uiTask(void* parameter) {
         // Feed watchdog to prevent timeout
         watchdog::feed();
 
-        // CRITICAL: Poll button BEFORE queue processing for responsive input
-        // Button callbacks queue UI updates, which are processed below with mutex held
-        // This ensures button presses are detected immediately, not after 1+ second
-        // queue drain (each RADAR_REFRESH takes ~149ms × 8 queue items = 1.2s delay)
-        device_manager::updateButton();
-
         // CRITICAL: Acquire mutex before ANY LVGL operations
         // This protects against race conditions with UI updates from other sources
         // Timeout increased to 300ms to accommodate worst-case LVGL operations
@@ -166,11 +134,38 @@ static void uiTask(void* parameter) {
             UIUpdate update;
             int processed = 0;
             constexpr int MAX_QUEUE_ITEMS_PER_LOOP = 4;
+            bool radar_refresh_done = false;
             while (processed < MAX_QUEUE_ITEMS_PER_LOOP &&
                    xQueueReceive(ui_update_queue, &update, 0) == pdTRUE) {
+                // Skip redundant RADAR_REFRESH: each render takes ~149ms, and
+                // multiple RADAR_REFRESH in one loop produce identical output.
+                // Dropping duplicates prevents 4 × 149ms = 596ms button poll gaps.
+                if (update.type == UIUpdateType::RADAR_REFRESH && radar_refresh_done) {
+                    processed++;
+                    continue;
+                }
+                if (update.type == UIUpdateType::RADAR_REFRESH) {
+                    radar_refresh_done = true;
+                }
                 processUIUpdate(update);
                 system_stats.ui_updates_queued++;
                 processed++;
+            }
+
+            // Test mode: queue radar refresh only when the blink state actually
+            // toggles (every 1200ms). This minimizes extra renders to ~0.83Hz,
+            // keeping button polling responsive.
+            static bool s_last_blink_visible = true;
+            if (ui_manager::getUIState().test_mode_active) {
+                uint32_t now = millis();
+                bool blink_visible = (now / 1200) % 2 == 0;
+                if (blink_visible != s_last_blink_visible) {
+                    s_last_blink_visible = blink_visible;
+                    UIUpdate refresh;
+                    refresh.type = UIUpdateType::RADAR_REFRESH;
+                    refresh.timestamp = now;
+                    xQueueSend(ui_update_queue, &refresh, 0);
+                }
             }
 
             xSemaphoreGive(display_mutex);
@@ -200,6 +195,7 @@ static void uiTask(void* parameter) {
         } else {
             vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(TaskConfig::UI_UPDATE_MS));
         }
+
     }
 
     // Unsubscribe from watchdog before exit
@@ -537,17 +533,29 @@ static void processUIUpdate(const UIUpdate& update) {
 
         case UIUpdateType::ZOOM_CHANGE:
             // Thread-safe zoom change from button callback (queued)
+            // Suppress zoom while settings screen is visible (checked here with mutex held)
+            if (ui.screen_settings && lv_scr_act() == ui.screen_settings) {
+                Serial.println("[UI_UPDATE] Zoom change ignored — settings screen active");
+                break;
+            }
             Serial.println("[UI_UPDATE] Processing zoom change (forward)");
             ui.cycleZoom();
             updateZoomDependentFeatures();  // Beacon proximity at 50m zoom
+            ui_manager::showZoomLabelSolo(3000);  // Show only zoom label for 3s
             navigation::updateRadarDisplay();
             break;
 
         case UIUpdateType::ZOOM_CHANGE_REVERSE:
             // Thread-safe zoom change from button callback (queued)
+            // Suppress zoom while settings screen is visible (checked here with mutex held)
+            if (ui.screen_settings && lv_scr_act() == ui.screen_settings) {
+                Serial.println("[UI_UPDATE] Zoom reverse ignored — settings screen active");
+                break;
+            }
             Serial.println("[UI_UPDATE] Processing zoom change (reverse)");
             ui.cycleZoomReverse();
             updateZoomDependentFeatures();  // Beacon proximity at 50m zoom
+            ui_manager::showZoomLabelSolo(3000);  // Show only zoom label for 3s
             navigation::updateRadarDisplay();
             break;
 

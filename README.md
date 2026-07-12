@@ -12,7 +12,7 @@ A GPS waypoint radar application for the Waveshare ESP32-S3-Touch-LCD-2.1 round 
 
 ## 🎯 What Is This?
 
-**db-radar** is a self-contained GPS navigation tool built on the ESP32-S3. It runs entirely on the device — no phone required. Load GPX waypoints over WiFi, step outside, and the radar shows where each waypoint is relative to where you're facing.
+**ESP32 S3 DB Radar** is a self-contained GPS navigation tool built on the ESP32-S3. It runs entirely on the device — no phone required. Load GPX waypoints over WiFi, step outside, and the radar shows where each waypoint is relative to where you're facing.
 
 ### Features
 
@@ -39,7 +39,7 @@ A GPS waypoint radar application for the Waveshare ESP32-S3-Touch-LCD-2.1 round 
 ---
 ## 🖼️ Gallery
 
-<img width="600" height="650" alt="db-radar" src="https://github.com/user-attachments/assets/60f3c0b0-2c00-4b6f-a752-2aa3e1485c16" />
+<img width="600" height="650" alt="ESP32 S3 DB Radar" src="https://github.com/user-attachments/assets/60f3c0b0-2c00-4b6f-a752-2aa3e1485c16" />
 
 ---
 
@@ -112,7 +112,7 @@ A custom enclosure designed for this build is available at:
 ```bash
 # Clone the repository
 git clone https://github.com/alvroga/db-radar.git
-cd db-radar
+cd ESP32-S3-DB-Radar
 
 # Open in VSCode, then use PlatformIO: Build + Upload
 # Or from the terminal:

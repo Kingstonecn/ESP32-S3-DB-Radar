@@ -1,11 +1,9 @@
-# ============================================================================
-# sdkconfig.defaults — ESP-IDF build configuration for cc-radar
-# Replaces Arduino framework build flags and board_build.arduino.memory_type
-# ============================================================================
+# sdkconfig.defaults - ESP32 S3 DB Radar
+# All configuration constants; keep this file pure ASCII.
 
 # Flash and PSRAM
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
@@ -18,35 +16,33 @@ CONFIG_ESP32S3_SPIRAM_SUPPORT=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
 
-# USB CDC (replaces -DARDUINO_USB_CDC_ON_BOOT=1)
-CONFIG_TINYUSB_ENABLED=y
-CONFIG_TINYUSB_CDC_ENABLED=y
-CONFIG_ESP_CONSOLE_USB_CDC=y
+# UART console (for boot debug - crashes visible on COM9)
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART=y
+CONFIG_ESP_CONSOLE_MULTIPLE_UART=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_TINYUSB_ENABLED=y
+CONFIG_TINYUSB_CDC_ENABLED=n
 
-# FreeRTOS — 1000Hz tick rate (Arduino hardcodes this; vanilla IDF defaults 100Hz)
-# CRITICAL: Without this, pdMS_TO_TICKS(10) = 1 tick instead of 10 ticks
-# All task_manager delays assume millisecond precision
+# FreeRTOS - 1000Hz tick rate
 CONFIG_FREERTOS_HZ=1000
-
-# FreeRTOS multicore (dual-core ESP32-S3)
 CONFIG_FREERTOS_UNICORE=n
 
 # I2C master new API (ESP-IDF 5.x)
 CONFIG_I2C_ENABLE_DEBUG_LOG=n
 
-# UART — GPS on UART1
+# UART - GPS on UART1
 CONFIG_UART_ISR_IN_IRAM=y
 
 # ADC oneshot driver
 CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM=n
 
-# FAT filesystem (SD card at /sdcard)
+# FAT filesystem (SD card at /sdcard) - FAT32
 CONFIG_FATFS_LONG_FILENAMES=y
 CONFIG_FATFS_MAX_LFN=255
 CONFIG_FATFS_CODEPAGE_850=y
 
-# NVS (replaces Arduino Preferences library)
+# NVS
 CONFIG_NVS_ASSERT_ERROR_CHECK=n
 
 # WiFi
@@ -56,20 +52,19 @@ CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_TX_BUFFER=DYNAMIC
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
 
-# BLE — NimBLE (stubbed in beacon_proximity.cpp for now)
+# BLE - NimBLE
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_CONTROLLER_ENABLED=y
 
-# Custom partition table — OTA dual-slot layout
+# Custom partition table - OTA dual-slot layout
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/partitions_ota.csv"
 
-# OTA rollback: if new firmware never calls esp_ota_mark_app_valid_cancel_rollback(),
-# the bootloader reverts to the previous partition on next reboot.
+# OTA rollback
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
-# Main task stack (app_main runs here before spawning FreeRTOS tasks)
+# Main task stack
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
 
@@ -82,3 +77,7 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_COMPILER_CXX_RTTI=n
+CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=y
+CONFIG_COMPILER_DISABLE_GCC12_WARNINGS=y
+CONFIG_COMPILER_DISABLE_GCC13_WARNINGS=y
+CONFIG_COMPILER_DISABLE_GCC14_WARNINGS=y

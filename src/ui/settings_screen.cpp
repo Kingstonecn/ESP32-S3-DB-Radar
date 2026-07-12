@@ -499,8 +499,8 @@ void create() {
 
     // Red X Close button (stationary for all tabs) - exact from cc-analog-clock
     lv_obj_t* btn_close = lv_btn_create(ui.screen_settings);
-    lv_obj_set_size(btn_close, 40, 40);
-    lv_obj_set_pos(btn_close, 370, 110);
+    lv_obj_set_size(btn_close, 50, 50);
+    lv_obj_set_pos(btn_close, 365, 105);
     lv_obj_set_style_bg_color(btn_close, lv_color_hex(0xFF0000), 0);  // Red background
     lv_obj_set_style_border_width(btn_close, 0, 0);
     lv_obj_set_style_radius(btn_close, 10, 0);  // Rounded corners
@@ -1580,6 +1580,28 @@ static void createBeaconTab(lv_obj_t* parent) {
     lv_obj_set_style_text_font(hdr, &iosevka_16, 0);
     lv_obj_align(hdr, LV_ALIGN_TOP_LEFT, 0, y_offset);
     y_offset += 40;
+
+    // BLE enable/disable switch
+    lv_obj_t* ble_enable_label = lv_label_create(parent);
+    lv_label_set_text(ble_enable_label, "BLE:");
+    lv_obj_set_style_text_color(ble_enable_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(ble_enable_label, &iosevka_16, 0);
+    lv_obj_align(ble_enable_label, LV_ALIGN_TOP_LEFT, 0, y_offset);
+
+    lv_obj_t* ble_switch = lv_switch_create(parent);
+    lv_obj_align(ble_switch, LV_ALIGN_TOP_LEFT, 45, y_offset);
+    if (settings.beacon_proximity_enabled) {
+        lv_obj_add_state(ble_switch, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(ble_switch, [](lv_event_t* e) {
+        if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
+        bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+        // Just save the preference — don't call beacon_proximity::setEnabled().
+        // The BLE controller is disabled in this build (NimBLE crash on this HW).
+        settings_manager::saveBeaconProximityEnabled(on);
+        Serial.printf("[BLE] Beacon proximity preference saved: %s\n", on ? "ON" : "OFF");
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+    y_offset += 45;
 
     // MAC address row
     lv_obj_t* mac_lbl = lv_label_create(parent);

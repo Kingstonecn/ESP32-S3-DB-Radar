@@ -1,4 +1,4 @@
-# Changelog - cc-radar Development History
+# Changelog - ESP32 S3 DB Radar Development History
 
 All notable completed features and changes to the GPS Radar project.
 

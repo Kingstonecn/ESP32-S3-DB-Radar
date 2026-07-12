@@ -426,7 +426,7 @@ Note: Crash dump will be overwritten on next panic
 **Convert PC to Source Code Location**:
 ```bash
 # Use ESP32 toolchain addr2line (not available via serial)
-xtensa-esp32s3-elf-addr2line -e .pio/build/cc-radar/firmware.elf 0x400D1A3C
+xtensa-esp32s3-elf-addr2line -e .pio/build/esp32-s3-db-radar/firmware.elf 0x400D1A3C
 ```
 
 This will show exact function and line number where crash occurred.

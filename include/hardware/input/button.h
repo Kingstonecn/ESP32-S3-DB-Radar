@@ -46,6 +46,9 @@ void update();
 // Register event callback
 void setEventCallback(EventCallback callback);
 
+// Enable/disable single-press-only mode (skip double-press detection)
+void setSinglePressOnly(bool enable);
+
 // Get current button state (for polling if needed)
 bool isPressed();
 

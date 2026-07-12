@@ -18,7 +18,9 @@
 #include "hardware/connectivity/beacon_proximity.h"
 #include "hardware/sensors/compass_qmc5883l.h"
 #include "core/arduino_compat.h"
+#if CONFIG_ESP_COREDUMP_ENABLE
 #include "esp_core_dump.h"
+#endif
 #include <esp_system.h>
 #include "esp_wifi.h"
 

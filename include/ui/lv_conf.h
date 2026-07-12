@@ -37,6 +37,16 @@
 #define LV_USE_TEXTAREA 1
 #define LV_USE_KEYBOARD 1
 
+// GIF decoder (boot animation from SD card)
+#define LV_USE_GIF 1
+
+// Custom memory — large GIF allocations go to PSRAM via malloc()
+#define LV_MEM_CUSTOM 1
+#define LV_MEM_CUSTOM_INCLUDE <stdlib.h>
+#define LV_MEM_CUSTOM_ALLOC   malloc
+#define LV_MEM_CUSTOM_FREE    free
+#define LV_MEM_CUSTOM_REALLOC realloc
+
 // Others
 #define LV_USE_LOG 1
 #define LV_USE_USER_DATA 1

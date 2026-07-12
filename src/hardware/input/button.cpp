@@ -3,6 +3,8 @@
 #include "utils/standby_manager.h"
 #include "core/arduino_compat.h"
 #include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 namespace button {
 
@@ -12,6 +14,18 @@ static Config s_config;
 static State s_state;
 static EventCallback s_callback = nullptr;
 static Event s_last_event = Event::NONE;
+static bool s_single_press_only = false;  // Skip double-press detection (test mode)
+static TaskHandle_t s_button_task = nullptr;
+
+// Dedicated button polling task: runs every 10ms on Core 0, independent of UI Task.
+// This ensures button presses are always detected even when UI Task is busy rendering
+// (RADAR_REFRESH takes ~149ms, which would otherwise miss quick <100ms presses).
+static void button_poll_task(void* param) {
+    while (true) {
+        update();
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
 
 // Boot safety: GPIO0 is the ESP32 bootloader button
 // Delay button activation to avoid boot-time issues
@@ -65,6 +79,12 @@ bool begin(gpio_num_t pin, const Config& config) {
             Serial.printf("[BUTTON] If button doesn't work after %lus, try power cycle (not just reset)\n", BOOT_DELAY_MS / 1000UL);
         }
     }
+
+    // Start dedicated button polling task on Core 0 (separate from UI Task on Core 1).
+    // Priority 4 > UI Task priority 3, but task is lightweight (GPIO read + state machine).
+    // Stack 4096: system_logger::log uses char line[256] + snprintf (~500 bytes nested).
+    xTaskCreatePinnedToCore(button_poll_task, "btn_poll", 4096, nullptr, 4, &s_button_task, 0);
+    Serial.println("[BUTTON] Dedicated polling task started (10ms interval, Core 0)");
 
     return true;
 }
@@ -135,7 +155,8 @@ void update() {
 
         // Detect double press IMMEDIATELY on 2nd press down — no 400ms wait after release.
         // Gap is measured from last release to this press, must be within double_press_window_ms.
-        if (s_state.press_count == 2) {
+        // In single-press-only mode, skip double press detection entirely.
+        if (!s_single_press_only && s_state.press_count == 2) {
             uint32_t gap = now - s_state.last_release_ms;
             if (gap <= s_config.double_press_window_ms) {
                 s_last_event = Event::DOUBLE_PRESS;
@@ -214,17 +235,28 @@ void update() {
     // Double press is now detected instantly on 2nd press down.
     // This block only handles single press confirmation (waits for window to expire
     // to confirm no second press is coming).
+    // In single-press-only mode, fire immediately on release without waiting.
     if (!pressed && s_state.press_count > 0) {
-        uint32_t time_since_release = now - s_state.last_release_ms;
-
-        if (time_since_release > s_config.double_press_window_ms) {
+        if (s_single_press_only) {
             if (s_state.press_count == 1 && !s_state.long_press_triggered) {
                 s_last_event = Event::SINGLE_PRESS;
                 s_stats.single_presses++;
-                Serial.println("[BUTTON] Single press confirmed");
+                Serial.println("[BUTTON] Single press (immediate)");
                 if (s_callback) s_callback(Event::SINGLE_PRESS);
             }
             s_state.press_count = 0;
+        } else {
+            uint32_t time_since_release = now - s_state.last_release_ms;
+
+            if (time_since_release > s_config.double_press_window_ms) {
+                if (s_state.press_count == 1 && !s_state.long_press_triggered) {
+                    s_last_event = Event::SINGLE_PRESS;
+                    s_stats.single_presses++;
+                    Serial.println("[BUTTON] Single press confirmed");
+                    if (s_callback) s_callback(Event::SINGLE_PRESS);
+                }
+                s_state.press_count = 0;
+            }
         }
     }
 
@@ -235,6 +267,11 @@ void update() {
 void setEventCallback(EventCallback callback) {
     s_callback = callback;
     Serial.println("[BUTTON] Event callback registered");
+}
+
+void setSinglePressOnly(bool enable) {
+    s_single_press_only = enable;
+    Serial.printf("[BUTTON] Single-press-only mode: %s\n", enable ? "ON" : "OFF");
 }
 
 bool isPressed() {

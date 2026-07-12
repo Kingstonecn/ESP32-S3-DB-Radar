@@ -1,4 +1,4 @@
-# CC-Radar Roadmap
+# ESP32 S3 DB Radar Roadmap
 
 **GPS Radar Navigation System for Waveshare ESP32-S3-Touch-LCD-2.1**
 

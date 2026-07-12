@@ -262,7 +262,7 @@ namespace features {
     // Hardware features
     constexpr bool ENABLE_WIFI_SCANNING = false;     // Disabled for GPS radar project
     constexpr bool ENABLE_BLE_SCANNING = false;      // Disabled for GPS radar project
-    constexpr bool ENABLE_GPS = true;                // *** GPS ENABLED FOR RADAR (TIER 1) ***
+    constexpr bool ENABLE_GPS = false;               // Disabled (no GPS module connected)
     constexpr bool ENABLE_SD_CARD = true;
     constexpr bool ENABLE_RTC = true;
 

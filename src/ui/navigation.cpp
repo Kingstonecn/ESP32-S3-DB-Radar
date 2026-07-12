@@ -55,7 +55,7 @@ static const ColorScheme COLOR_DAYLIGHT = {
     .grid = 0x000000,             // Black (high contrast)
     .waypoint = 0xCC5500,         // Dark orange (visible on light bg)
     .waypoint_glow = 0xFF8800,    // Orange glow
-    .offscreen_indicator = 0x000080,  // Dark blue (arrows pointing to off-screen waypoints)
+    .offscreen_indicator = 0xCC6600,  // Yellow-orange (was dark blue, now matches waypoint tone)
     .center_triangle = 0xCC0000,  // Dark red (still visible)
     .north_indicator = 0xCC0000,  // Dark red
     .enable_glow = true           // Keep glow enabled
@@ -225,6 +225,13 @@ void rotatePoint(int& screen_x, int& screen_y, float heading, int center_x, int 
 
 void latLonToScreen(double lat, double lon, int& x, int& y, int screen_size) {
     ui_manager::UIState& ui = ui_manager::getUIState();
+
+    // DEBUG: check for NaN-producing inputs
+    if (ui.center_lat == 0.0 && ui.center_lon == 0.0) {
+        Serial.printf("[RADAR_DEBUG] latLonToScreen with center=(0,0) wp=(%.6f,%.6f)\n", lat, lon);
+        x = -999; y = -999;
+        return;
+    }
 
     // Convert degrees to radians
     double lat1 = ui.center_lat * M_PI_LOCAL / 180.0;
@@ -631,7 +638,10 @@ void drawWaypoints(lv_obj_t* canvas, int screen_size) {
 
         // STRATEGY 1: Distance filtering - skip waypoints beyond maximum relevant distance
         // This eliminates waypoints thousands of km away
-        if (distance > max_indicator_distance) {
+        // Test mode waypoints: always visible regardless of zoom level
+        bool is_test_wp = ui.test_mode_active &&
+            i >= ui_manager::RadarConfig::MAX_WAYPOINTS - ui_manager::UIState::TEST_WP_COUNT;
+        if (!is_test_wp && distance > max_indicator_distance) {
             continue;  // Too far away, not relevant to current navigation
         }
 
@@ -660,10 +670,47 @@ void drawWaypoints(lv_obj_t* canvas, int screen_size) {
 
         // Check if waypoint is on-screen or off-screen
         if (x >= 0 && x < screen_size && y >= 0 && y < screen_size) {
-            // On-screen: draw yellow circle beacon
+            // On-screen: draw circle beacon — orange-yellow for test waypoints
             int size = ui_manager::RadarConfig::WAYPOINT_SIZE;  // 25x25
             int half_size = size / 2;
-            lv_canvas_draw_rect(canvas, x - half_size, y - half_size, size, size, &circle_dsc);
+            // Test waypoints: flash by toggling color every ~500ms using frame count parity
+            if (ui.test_mode_active && i >= ui_manager::RadarConfig::MAX_WAYPOINTS - ui_manager::UIState::TEST_WP_COUNT) {
+                // Flash: toggle every 1200ms (appear ~1200ms, disappear ~1200ms)
+                uint32_t now = millis();
+                bool visible = (now / 1200) % 2 == 0;
+                if (visible) {
+                    lv_draw_rect_dsc_t test_dsc = circle_dsc;
+                    test_dsc.bg_color = lv_color_hex(0xFF8C00); // Dark orange
+                    lv_canvas_draw_rect(canvas, x - half_size, y - half_size, size, size, &test_dsc);
+
+                    // Draw red 5-pointed star inside the dragon ball (~1/3 size)
+                    // WAYPOINT_SIZE=25, star outer radius ~4px, inner ~1.7px
+                    float STAR_OUTER = 4.0f;
+                    float STAR_INNER = 1.7f;
+                    lv_point_t sp_out[5], sp_in[5];
+                    for (int k = 0; k < 5; k++) {
+                        float ao = ((float)k * 72.0f - 90.0f) * (float)M_PI_LOCAL / 180.0f;
+                        float ai = ((float)k * 72.0f - 54.0f) * (float)M_PI_LOCAL / 180.0f;
+                        sp_out[k].x = (lv_coord_t)(x + STAR_OUTER * cosf(ao));
+                        sp_out[k].y = (lv_coord_t)(y + STAR_OUTER * sinf(ao));
+                        sp_in[k].x = (lv_coord_t)(x + STAR_INNER * cosf(ai));
+                        sp_in[k].y = (lv_coord_t)(y + STAR_INNER * sinf(ai));
+                    }
+                    lv_draw_rect_dsc_t star_dsc;
+                    lv_draw_rect_dsc_init(&star_dsc);
+                    star_dsc.bg_color = lv_color_hex(0xFF0000);
+                    star_dsc.bg_opa = LV_OPA_COVER;
+                    star_dsc.border_width = 0;
+                    for (int k = 0; k < 5; k++) {
+                        lv_point_t arm[3] = { sp_out[k], sp_in[(k + 4) % 5], sp_in[k] };
+                        lv_canvas_draw_polygon(canvas, arm, 3, &star_dsc);
+                    }
+                    lv_canvas_draw_polygon(canvas, sp_in, 5, &star_dsc);
+                }
+                // invisible case: just don't draw anything → canvas shows background
+            } else {
+                lv_canvas_draw_rect(canvas, x - half_size, y - half_size, size, size, &circle_dsc);
+            }
 
             // Proximity star: drawn on top of the dot as you approach the fixed waypoint.
             // Three zone sizes so GPS jitter (±5m) won't cause rapid size flickering.
@@ -700,7 +747,15 @@ void drawWaypoints(lv_obj_t* canvas, int screen_size) {
                 lv_canvas_draw_polygon(canvas, sp_inner, 5, &star_dsc);
             }
         } else {
-            if (i == ui.fixed_waypoint_index) {
+            if (is_test_wp) {
+                // Test waypoints off-screen: draw individual indicator per waypoint,
+                // bypassing sector clustering (which only keeps 1 per sector).
+                // This ensures all 3 dragon balls are always indicated.
+                if (ui.heading_up_mode && ui.current_heading != 0.0f) {
+                    bearing -= ui.current_heading * M_PI_LOCAL / 180.0;
+                }
+                drawOffScreenIndicator(canvas, bearing, screen_size);
+            } else if (i == ui.fixed_waypoint_index) {
                 // Fixed waypoint off-screen: record bearing, draw separately with pulse
                 fixed_off_screen = true;
                 fixed_off_bearing = bearing;
@@ -862,11 +917,11 @@ void updateRadarDisplay() {
         if (ui.current_zoom != s_last_zoom) {
             const char* zoom_name = "";
             switch (ui.current_zoom) {
-                case ui_manager::ZoomLevel::ZOOM_1KM:  zoom_name = "1km"; break;
-                case ui_manager::ZoomLevel::ZOOM_500M: zoom_name = "500m"; break;
-                case ui_manager::ZoomLevel::ZOOM_200M: zoom_name = "200m"; break;
-                case ui_manager::ZoomLevel::ZOOM_100M: zoom_name = "100m"; break;
-                case ui_manager::ZoomLevel::ZOOM_50M:  zoom_name = "50m"; break;
+            case ui_manager::ZoomLevel::ZOOM_1KM:  zoom_name = "1km"; break;
+            case ui_manager::ZoomLevel::ZOOM_500M: zoom_name = "500m"; break;
+            case ui_manager::ZoomLevel::ZOOM_200M: zoom_name = "200m"; break;
+            case ui_manager::ZoomLevel::ZOOM_100M: zoom_name = "100m"; break;
+            case ui_manager::ZoomLevel::ZOOM_50M:  zoom_name = "50m"; break;
             }
             lv_label_set_text_fmt(ui.zoom_label, "[%s]", zoom_name);
             s_last_zoom = ui.current_zoom;
@@ -953,7 +1008,8 @@ void updateRadarDisplay() {
 
     // Update center reference to current GPS position (if valid)
     // This makes the user always at the center, and waypoints move relative to user
-    if (dev.last_gps_data.valid) {
+    // Test mode: keep the original center so test waypoints stay at their generated positions
+    if (dev.last_gps_data.valid && !ui.test_mode_active) {
         ui.center_lat = dev.last_gps_data.lat;
         ui.center_lon = dev.last_gps_data.lon;
     }

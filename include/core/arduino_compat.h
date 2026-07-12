@@ -83,9 +83,10 @@ static inline T _arduino_max(T a, T b) { return a > b ? a : b; }
 #ifndef max
 #define max(a,b) _arduino_max(a,b)
 #endif
-#ifndef abs
-#define abs(x) ((x) < 0 ? -(x) : (x))
-#endif
+// abs() is intentionally NOT #defined as a macro.
+// C++ already provides std::abs via <cmath>/<cstdlib> (included above),
+// and a macro breaks template expansion inside <algorithm>, <cmath>, etc.
+// Use std::abs() or the inline function below instead.
 
 static inline long map(long x, long in_min, long in_max, long out_min, long out_max) {
     return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;

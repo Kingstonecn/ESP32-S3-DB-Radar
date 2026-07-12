@@ -90,7 +90,7 @@ struct RadarConfig {
     };
 
     static constexpr int NUM_ZOOM_LEVELS = 5;
-    static constexpr ZoomLevel DEFAULT_ZOOM = ZoomLevel::ZOOM_100M;  // Start at street level
+    static constexpr ZoomLevel DEFAULT_ZOOM = ZoomLevel::ZOOM_1KM;  // Start at 1km overview
 };
 
 // UI State - holds references to all UI objects
@@ -144,6 +144,15 @@ struct UIState {
     double center_lon = 0.0;
     ZoomLevel current_zoom = RadarConfig::DEFAULT_ZOOM;  // Current zoom level
 
+    // Boot animation state
+    lv_obj_t* boot_gif_obj = nullptr;
+
+    // Test mode waypoints (3 points generated randomly in 1km radius)
+    struct TestWaypoint { double lat, lon; };
+    static constexpr int TEST_WP_COUNT = 3;
+    TestWaypoint test_waypoints[TEST_WP_COUNT] = {};
+    bool test_mode_active = false;
+
     // Heading-up navigation mode
     bool heading_up_mode = true;         // Default: heading-up (user request)
     float current_heading = 0.0;         // Current GPS heading (0-360°, 0=North)
@@ -155,6 +164,9 @@ struct UIState {
     uint32_t last_interaction_ms = 0;    // Last screen touch/interaction time
     bool hud_auto_hide_enabled = true;   // Cached: auto-hide enabled
     uint32_t hud_auto_hide_delay_ms = 10000;  // Cached: auto-hide delay in milliseconds
+
+    // Solo zoom label display (independent of HUD)
+    uint32_t zoom_label_show_until_ms = 0;  // 0 = not in solo mode
 
     // Get current meters per pixel based on zoom level
     float getMetersPerPixel(int screen_size) const {
@@ -204,6 +216,14 @@ void createWiFiScreen();       // WiFi STA mode full-screen (only called in WiFi
 // Loading screen status updates (fun boot messages)
 void updateLoadingStatus(const char* message);  // Update loading screen status text
 
+// Boot animation
+void showBootGif(const char* gif_path);
+void clearBootGif();
+void tickBootGif();
+
+// Test mode — generates 3 waypoints in 1km radius around center
+void setTestMode(bool active);
+
 // Header management
 void showBackButton(bool show);
 void setHeaderTitle(const char* title);
@@ -214,6 +234,8 @@ void showHUD();                     // Show all HUD elements
 void hideHUD();                     // Hide all HUD elements
 void onScreenTouch();               // Call when screen is touched
 void reloadHUDSettings();           // Reload HUD settings from NVS (call after settings change)
+void showZoomLabelSolo(uint32_t duration_ms);  // Show only zoom label (not full HUD) for a duration
+void hideZoomLabelSolo();           // Hide solo zoom label if its timer expired
 
 // Daylight mode support
 void updateDaylightMode(bool daylight_enabled);  // Update UI elements for daylight mode

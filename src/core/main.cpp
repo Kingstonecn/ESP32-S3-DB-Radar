@@ -159,6 +159,9 @@ extern "C" void app_main() {
     lv_task_handler();
     Serial.println("[MAIN] Loading screen displayed");
 
+    // No blocking GIF playback before boot init — let the UI Task handle it
+    // during the stability wait below, if GIF is present.
+
     ui_manager::updateLoadingStatus("Warming up circuits...");
     delay(200);
 
@@ -318,12 +321,12 @@ extern "C" void app_main() {
     system_logger::info("BOOT", "Task manager queues and mutexes created");
 
     // BLE init: only in radar boot (no WiFi radio active).
-    // AP boot and WiFi STA boot both use the WiFi stack — NimBLE must stay off
+    // AP boot and WiFi STA boot both use the WiFi stack - NimBLE must stay off
     // to avoid DMA SRAM fragmentation that breaks WPA2 AES cipher allocation.
     {
         const auto& bs = settings_manager::getSettings();
         if (!bs.wifi_ap_enabled && !bs.wifi_sta_boot) {
-            beacon_proximity::init();
+            Serial.println("[MAIN] Beacon proximity disabled in this build");
         }
     }
 
@@ -342,25 +345,9 @@ extern "C" void app_main() {
 
     // Wait for FreeRTOS tasks to stabilize before showing radar screen.
     // UI Task owns LVGL after startTasks() — do NOT call updateLoadingStatus here.
-    // Serial keeps rotating messages; UI shows the one message set above.
-    Serial.println("[MAIN] Waiting for system stabilization...");
-    uint32_t init_start = millis();
-    uint32_t last_message = 0;
-    int message_count = 0;
-
-    Serial.printf("[MAIN] Boot message %d: %s\n", ++message_count, boot_messages[idx]);
-
-    while (millis() - init_start < 5000) {
-        delay(100);
-        if (message_count < 3 && (millis() - last_message >= 2000)) {
-            idx = random(num_messages);
-            last_message = millis();
-            Serial.printf("[MAIN] Boot message %d: %s\n", ++message_count, boot_messages[idx]);
-        }
-    }
-
-    Serial.printf("[MAIN] Boot wait complete after %.1fs, transitioning to radar screen...\n",
-                 (millis() - init_start) / 1000.0);
+    // delay 100ms to let UI Task settle, then immediately transition.
+    delay(100);
+    Serial.println("[MAIN] Switching to radar screen...");
 
     // Queue screen transition via UI Task
     {

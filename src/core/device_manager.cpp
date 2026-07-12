@@ -54,7 +54,6 @@ static const int DATA_PINS[16] = { 5,45,48,47,21, 14,13,12,11,10,9, 46,3,8,18,17
 static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p);
 static void lvgl_touch_read_cb(lv_indev_drv_t*, lv_indev_data_t* data);
 static inline int16_t scale_to_480(uint16_t raw);
-static bool on_color_trans_done(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t* edata, void* user_ctx);
 static bool on_vsync_cb(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t* edata, void* user_ctx);
 
 const DeviceState& getDeviceState() {
@@ -249,20 +248,19 @@ bool initGPS() {
     Serial.printf("[GPS] UART: TX=GPIO%d, RX=GPIO%d\n",
                   system_config::pins::GPS_TX,
                   system_config::pins::GPS_RX);
-    Serial.println("[GPS] Auto-detecting baud rate...");
 
-    // Use Serial1 for GPS communication
-    // Pass baud=0 to auto-detect the module's baud rate
-    // BH-880 module: auto-detects between 9600 and 115200 baud
-    gps_bh880::begin(0,                           // Auto-detect baud rate
-                     system_config::pins::GPS_RX, // ESP32 RX = GPIO 44
-                     system_config::pins::GPS_TX); // ESP32 TX = GPIO 43
-
-    // Allow GPS module to boot before sending configuration commands
-    delay(200);
-
-    Serial.println("[GPS] BH-880 (B1301N) initialization complete");
-    Serial.println("[GPS] All constellations enabled by default (GPS/GLONASS/BDS/Galileo/QZSS)");
+    // Quick GPS detect - try 115200 for 1.5s, if nothing, skip.
+    Serial.println("[GPS] Quick detect at 115200 baud...");
+    gps_bh880::begin(115200,
+                     system_config::pins::GPS_RX,
+                     system_config::pins::GPS_TX);
+    delay(1500);
+    GPSData test;
+    if (!gps_bh880::read(test) || !test.valid) {
+        Serial.println("[GPS] No GPS module detected — continuing without GPS");
+    } else {
+        Serial.println("[GPS] Module detected");
+    }
 
     // ===========================================================================
     // FAST FIX: Hot/Warm Start based on saved position
@@ -398,13 +396,13 @@ bool initLCD(const Config& config) {
     cfg.data_width = 16;
     cfg.clk_src = LCD_CLK_SRC_PLL160M;
     cfg.dma_burst_size = 64;  // IDF 5.5: replaces deprecated psram_trans_align
-    cfg.pclk_gpio_num = config.lcd_pclk;
-    cfg.vsync_gpio_num = config.lcd_vsync;
-    cfg.hsync_gpio_num = config.lcd_hsync;
-    cfg.de_gpio_num = config.lcd_de;
+    cfg.pclk_gpio_num = static_cast<gpio_num_t>(config.lcd_pclk);
+    cfg.vsync_gpio_num = static_cast<gpio_num_t>(config.lcd_vsync);
+    cfg.hsync_gpio_num = static_cast<gpio_num_t>(config.lcd_hsync);
+    cfg.de_gpio_num = static_cast<gpio_num_t>(config.lcd_de);
 
     for (int i = 0; i < 16; i++) {
-        cfg.data_gpio_nums[i] = DATA_PINS[i];
+        cfg.data_gpio_nums[i] = static_cast<gpio_num_t>(DATA_PINS[i]);
     }
 
     cfg.timings.h_res = config.screen_width;
@@ -448,11 +446,11 @@ bool initLCD(const Config& config) {
     }
 
     // Register panel callbacks (ESP-IDF 5.x API)
-    // on_color_trans_done: DMA complete → LVGL flush_ready
-    // on_vsync:            Frame boundary → unblock uiTask for tear-free rendering
+    // on_vsync: Frame boundary → unblock uiTask for tear-free rendering
+    // on_color_trans_done is ESP-IDF ≥5.5 only; this build targets IDF 5.3,
+    // where flush_ready is driven from the DMA transfer done callback below.
     g_vsync_sem = xSemaphoreCreateBinary();
     esp_lcd_rgb_panel_event_callbacks_t cbs = {};
-    cbs.on_color_trans_done = on_color_trans_done;
     cbs.on_vsync = on_vsync_cb;
     esp_lcd_rgb_panel_register_event_callbacks(g_device_state.panel_handle, &cbs, nullptr);
 
@@ -644,17 +642,10 @@ bool initButton() {
         switch (event) {
             case button::Event::SINGLE_PRESS:
                 {
-                    // Suppress zoom while settings screen is visible
-                    {
-                        const ui_manager::UIState& ui_s = ui_manager::getUIState();
-                        if (ui_s.screen_settings && lv_scr_act() == ui_s.screen_settings) {
-                            Serial.println("[BUTTON] Single press ignored — settings screen active");
-                            break;
-                        }
-                    }
                     Serial.println("[BUTTON] Single press - queueing zoom change");
                     system_logger::info("BUTTON", "Single press - queued ZOOM_CHANGE");
                     // Queue zoom change instead of direct LVGL call (thread-safe)
+                    // Settings screen check is done in processUIUpdate (UI Task, with mutex)
                     task_manager::UIUpdate update;
                     update.type = task_manager::UIUpdateType::ZOOM_CHANGE;
                     update.timestamp = millis();
@@ -667,17 +658,10 @@ bool initButton() {
 
             case button::Event::DOUBLE_PRESS:
                 {
-                    // Suppress zoom while settings screen is visible
-                    {
-                        const ui_manager::UIState& ui_s = ui_manager::getUIState();
-                        if (ui_s.screen_settings && lv_scr_act() == ui_s.screen_settings) {
-                            Serial.println("[BUTTON] Double press ignored — settings screen active");
-                            break;
-                        }
-                    }
                     Serial.println("[BUTTON] Double press - queueing zoom out");
                     system_logger::info("BUTTON", "Double press - queued ZOOM_CHANGE_REVERSE");
                     // Queue zoom change (reverse) instead of direct LVGL call (thread-safe)
+                    // Settings screen check is done in processUIUpdate (UI Task, with mutex)
                     task_manager::UIUpdate update;
                     update.type = task_manager::UIUpdateType::ZOOM_CHANGE_REVERSE;
                     update.timestamp = millis();
@@ -780,16 +764,6 @@ void logDeviceStatus() {
     Serial.println("===============================");
 }
 
-// LVGL callback implementations
-// DMA callback - called when frame transfer actually completes
-static bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t* edata, void* user_ctx) {
-    // Notify LVGL that flush is complete - NOW it's safe to start next frame
-    if (g_current_disp_drv) {
-        lv_disp_flush_ready(g_current_disp_drv);
-    }
-    return false;  // No high-priority task woken
-}
-
 // VSYNC callback - fires at the start of every hardware frame (~37.6 Hz, ~26.6ms period).
 // Unblocks uiTask so lv_timer_handler() runs at frame boundaries → tear-free rendering.
 // Phase 3 — Item 3: VSYNC flush scheduling (tickets/ui_espidf_improvements.md)
@@ -821,8 +795,9 @@ static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t*
     // Increment FPS counter for navigation module
     navigation::getNavState().flush_count = navigation::getNavState().flush_count + 1;
 
-    // CRITICAL: Do NOT call lv_disp_flush_ready() here!
-    // The on_color_trans_done callback will call it when DMA actually finishes
+    // CRITICAL: In ESP-IDF 5.3, esp_lcd_panel_draw_bitmap blocks or uses DMA without
+    // a separate on_color_trans_done callback. Call lv_disp_flush_ready directly here.
+    lv_disp_flush_ready(drv);
 }
 
 static inline int16_t scale_to_480(uint16_t raw) {

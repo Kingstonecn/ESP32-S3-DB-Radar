@@ -507,7 +507,7 @@ The project includes a comprehensive serial command system for runtime control a
 ## Project Structure
 
 ```
-cc-radar/
+ESP32-S3-DB-Radar/
 ├── src/                    # Source code
 ├── include/               # Project headers
 ├── lib/                   # Private libraries

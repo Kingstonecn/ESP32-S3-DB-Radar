@@ -13,6 +13,12 @@
 #include "hardware/connectivity/scanner.h"
 #include "gpx/gpx_server.h"
 
+// LVGL GIF widget header
+#include "extra/libs/gif/lv_gif.h"
+#include "device_manager.h"
+#include "hardware/input/button.h"
+#include <dirent.h>
+
 // Shadow overlay image (C linkage)
 extern "C" {
 }
@@ -141,6 +147,180 @@ void createLoadingScreen() {
     lv_obj_align(g_ui_state.loading_status_label, LV_ALIGN_CENTER, 0, 60);  // Closer to spinner (was 100)
 
     Serial.println("[LOADING] Loading screen created successfully");
+
+    // Try to show Dragonball boot GIF from SD card
+    showBootGif("/sdcard/MAPSCA~1.GIF");
+    // Note: FAT32 short filename — if rename fails, use whatever name readdir returns.
+    // Log shows SD card stores it as upper-case short name MAPSCA~1.GIF.
+}
+
+void showBootGif(const char* gif_path) {
+    // Check if SD card is mounted - look for the file directly
+    FILE* f = fopen(gif_path, "rb");
+    if (!f) {
+        Serial.printf("[BOOT_ANIM] GIF file not found: %s\n", gif_path);
+        // DEBUG: list root directory contents
+        DIR* dir = opendir("/sdcard");
+        if (dir) {
+            Serial.println("[BOOT_ANIM] SD card root directory contents:");
+            struct dirent* entry;
+            int count = 0;
+            while ((entry = readdir(dir)) != NULL && count < 20) {
+                Serial.printf("  %s\n", entry->d_name);
+                count++;
+            }
+            closedir(dir);
+        } else {
+            Serial.println("[BOOT_ANIM] Cannot open /sdcard directory");
+        }
+        return;
+    }
+
+    // Get file size
+    fseek(f, 0, SEEK_END);
+    long file_size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+
+    if (file_size <= 0) {
+        fclose(f);
+        return;
+    }
+
+    // Allocate PSRAM for GIF data
+    uint8_t* gif_data = (uint8_t*)heap_caps_malloc(file_size, MALLOC_CAP_SPIRAM);
+    if (!gif_data) {
+        Serial.println("[BOOT_ANIM] Failed to allocate GIF buffer");
+        fclose(f);
+        return;
+    }
+
+    size_t bytes_read = fread(gif_data, 1, file_size, f);
+    fclose(f);
+    if (bytes_read != (size_t)file_size) {
+        heap_caps_free(gif_data);
+        return;
+    }
+
+    // Wrap raw GIF bytes in an image descriptor
+    lv_img_dsc_t* img_dsc = (lv_img_dsc_t*)heap_caps_malloc(sizeof(lv_img_dsc_t), MALLOC_CAP_SPIRAM);
+    if (!img_dsc) {
+        heap_caps_free(gif_data);
+        return;
+    }
+    memset(img_dsc, 0, sizeof(lv_img_dsc_t));
+    img_dsc->data = gif_data;
+    img_dsc->data_size = file_size;
+    img_dsc->header.w = 240;
+    img_dsc->header.h = 240;
+    img_dsc->header.cf = LV_IMG_CF_RAW;
+
+    // Create GIF widget on loading screen
+    g_ui_state.boot_gif_obj = lv_gif_create(g_ui_state.screen_loading);
+    if (!g_ui_state.boot_gif_obj) {
+        heap_caps_free(img_dsc);
+        heap_caps_free(gif_data);
+        return;
+    }
+    lv_gif_set_src(g_ui_state.boot_gif_obj, img_dsc);
+
+    // Scale to fill 480x480 screen (160x160 → 480x480 = 3x = 768)
+    // lv_gif inherits from lv_img, so lv_img_set_zoom works
+    lv_img_set_zoom(g_ui_state.boot_gif_obj, 768);  // 256 = 100%, 768 = 300%
+    // Disable anti-aliasing — major speedup for zoom blit on ESP32-S3
+    lv_img_set_antialias(g_ui_state.boot_gif_obj, false);
+    lv_obj_center(g_ui_state.boot_gif_obj);
+
+    Serial.println("[BOOT_ANIM] Dragonball animation started (no auto-cleanup timer)");
+}
+
+void clearBootGif() {
+    if (g_ui_state.boot_gif_obj) {
+        lv_obj_del(g_ui_state.boot_gif_obj);
+        g_ui_state.boot_gif_obj = nullptr;
+    }
+}
+
+// Called by main.cpp after boot init is done but before starting FreeRTOS tasks,
+// to give the GIF a few frames of animation during the stability wait.
+// This is a cooperative yield — main.cpp will call it a few times with short delays.
+void tickBootGif() {
+    if (g_ui_state.boot_gif_obj) {
+        lv_task_handler();
+    }
+}
+
+void setTestMode(bool active) {
+    // Generate 3 random waypoints in ~1km radius around center when activating
+    if (active && !g_ui_state.test_mode_active) {
+        Serial.println("[TEST_MODE] Activating test mode - generating 3 random waypoints");
+        g_ui_state.center_lat = device_manager::getDeviceState().last_gps_data.valid
+            ? device_manager::getDeviceState().last_gps_data.lat
+            : 32.7157; // Fallback to San Diego if no GPS fix
+        g_ui_state.center_lon = device_manager::getDeviceState().last_gps_data.valid
+            ? device_manager::getDeviceState().last_gps_data.lon
+            : -117.1611;
+
+        // Generate waypoints in a circle of 800m radius (fits within 1km zoom screen)
+        // 1km ≈ 0.009° lat, 0.011° lon at 32°N
+        randomSeed(millis());
+        for (int i = 0; i < UIState::TEST_WP_COUNT; i++) {
+            // Polar coordinates: random angle + random radius (0 to 800m)
+            float angle = random(0, 360) * 3.14159265f / 180.0f;
+            float radius_m = random(100, 801) / 1000.0f;  // 100m to 800m
+            double dlat = radius_m * 0.009 * cos(angle);
+            double dlon = radius_m * 0.011 * sin(angle);
+            g_ui_state.test_waypoints[i].lat = g_ui_state.center_lat + dlat;
+            g_ui_state.test_waypoints[i].lon = g_ui_state.center_lon + dlon;
+
+            // Inject into waypoints array (use slots at the END to avoid
+            // interfering with real waypoints when the radar renders them)
+            int slot = ui_manager::RadarConfig::MAX_WAYPOINTS - 1 - i;
+            g_ui_state.waypoints[slot].lat = g_ui_state.test_waypoints[i].lat;
+            g_ui_state.waypoints[slot].lon = g_ui_state.test_waypoints[i].lon;
+            g_ui_state.waypoints[slot].valid = true;
+            snprintf(g_ui_state.waypoints[slot].name, sizeof(g_ui_state.waypoints[slot].name),
+                     "Test-%d", i + 1);
+            snprintf(g_ui_state.waypoints[slot].display_name, sizeof(g_ui_state.waypoints[slot].display_name),
+                     "Test Waypoint %d", i + 1);
+            snprintf(g_ui_state.waypoints[slot].desc, sizeof(g_ui_state.waypoints[slot].desc),
+                     "Auto-generated test waypoint for development.");
+            // Set waypoint_count so drawWaypoints iterates far enough
+            g_ui_state.waypoint_count = ui_manager::RadarConfig::MAX_WAYPOINTS;
+            Serial.printf("[TEST_MODE]  Waypoint %d: %s at %.6f, %.6f\n",
+                         i + 1, g_ui_state.waypoints[slot].display_name,
+                         g_ui_state.waypoints[slot].lat, g_ui_state.waypoints[slot].lon);
+        }
+        g_ui_state.test_mode_active = true;
+        button::setSinglePressOnly(true);
+    } else if (!active && g_ui_state.test_mode_active) {
+        Serial.println("[TEST_MODE] Deactivating test mode - removing test waypoints");
+        for (int i = 0; i < UIState::TEST_WP_COUNT; i++) {
+            int slot = ui_manager::RadarConfig::MAX_WAYPOINTS - 1 - i;
+            g_ui_state.waypoints[slot].valid = false;
+            g_ui_state.waypoints[slot].lat = 0.0;
+            g_ui_state.waypoints[slot].lon = 0.0;
+            g_ui_state.waypoints[slot].name[0] = '\0';
+            g_ui_state.waypoints[slot].display_name[0] = '\0';
+            g_ui_state.waypoints[slot].desc[0] = '\0';
+            g_ui_state.waypoints[slot].hint[0] = '\0';
+        }
+        // Recompute waypoint count from loaded GPX waypoints
+        int real_count = 0;
+        for (int i = 0; i < ui_manager::RadarConfig::MAX_WAYPOINTS; i++) {
+            if (g_ui_state.waypoints[i].valid &&
+                strncmp(g_ui_state.waypoints[i].name, "Test-", 5) != 0) {
+                real_count = i + 1;
+            }
+        }
+        if (real_count == 0 && g_ui_state.waypoint_count == ui_manager::RadarConfig::MAX_WAYPOINTS) {
+            // Edge case: no real waypoints loaded, all 50 slots were test waypoints
+            real_count = 0;
+        }
+        g_ui_state.waypoint_count = real_count;
+        g_ui_state.test_mode_active = false;
+        button::setSinglePressOnly(false);
+    }
+    navigation::updateRadarDisplay();
 }
 
 void updateLoadingStatus(const char* message) {
@@ -367,6 +547,33 @@ void updateHUDVisibility() {
             hideHUD();
         }
     }
+
+    // Solo zoom label auto-hide: independent of HUD state
+    if (g_ui_state.zoom_label_show_until_ms > 0) {
+        if (millis() >= g_ui_state.zoom_label_show_until_ms) {
+            // Timer expired — hide zoom label only if HUD is also hidden
+            if (!g_ui_state.hud_visible && g_ui_state.zoom_label) {
+                lv_obj_add_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
+            }
+            g_ui_state.zoom_label_show_until_ms = 0;
+        }
+    }
+}
+
+void showZoomLabelSolo(uint32_t duration_ms) {
+    if (g_ui_state.zoom_label && lv_obj_is_valid(g_ui_state.zoom_label)) {
+        lv_obj_clear_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
+        g_ui_state.zoom_label_show_until_ms = millis() + duration_ms;
+    }
+}
+
+void hideZoomLabelSolo() {
+    if (g_ui_state.zoom_label_show_until_ms > 0) {
+        if (!g_ui_state.hud_visible && g_ui_state.zoom_label) {
+            lv_obj_add_flag(g_ui_state.zoom_label, LV_OBJ_FLAG_HIDDEN);
+        }
+        g_ui_state.zoom_label_show_until_ms = 0;
+    }
 }
 
 void reloadHUDSettings() {
@@ -383,6 +590,7 @@ void reloadHUDSettings() {
 
 void showHUD() {
     if (!g_ui_state.hud_visible) {
+        g_ui_state.zoom_label_show_until_ms = 0;  // Cancel solo mode — HUD takes over
         if (g_ui_state.gps_status_label)
             lv_obj_clear_flag(g_ui_state.gps_status_label, LV_OBJ_FLAG_HIDDEN);
         if (g_ui_state.gps_quality_label)

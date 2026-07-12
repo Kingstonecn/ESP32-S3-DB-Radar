@@ -326,7 +326,7 @@ battery status
 **Command**:
 ```bash
 # Replace 0x400D1A3C with actual PC address from crash dump
-xtensa-esp32s3-elf-addr2line -e .pio/build/cc-radar/firmware.elf 0x400D1A3C
+xtensa-esp32s3-elf-addr2line -e .pio/build/esp32-s3-db-radar/firmware.elf 0x400D1A3C
 ```
 
 **Example Output**:
